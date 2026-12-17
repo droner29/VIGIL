@@ -65,12 +65,13 @@ def issue_session_cookie(
     db.commit()
 
     is_secure = bool(settings.cookie_secure or settings.env.lower() == "production")
+    samesite_policy = (settings.cookie_samesite or ("none" if is_secure else "lax")).lower()
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=raw_session_token,
         httponly=True,
         secure=is_secure,
-        samesite="lax",
+        samesite=samesite_policy,
         max_age=settings.jwt_expire_minutes * 60,
         path="/",
     )

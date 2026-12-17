@@ -8,6 +8,15 @@ from sqlalchemy.orm import Session, sessionmaker
 from backend.config.settings import get_settings
 
 
+def normalize_database_url(url: str) -> str:
+    """Ensure Postgres URLs from Render/Neon use psycopg2 driver cleanly."""
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg2://" + url[len("postgres://") :]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg2://" + url[len("postgresql://") :]
+    return url
+
+
 def _ensure_sqlite_dir(db_url: str) -> None:
     if db_url.startswith("sqlite:///"):
         raw_path = db_url.replace("sqlite:///", "", 1)
@@ -17,7 +26,7 @@ def _ensure_sqlite_dir(db_url: str) -> None:
 
 def create_vigil_engine(database_url: str | None = None) -> Engine:
     settings = get_settings()
-    url = database_url or settings.database_url
+    url = normalize_database_url(database_url or settings.database_url)
     _ensure_sqlite_dir(url)
 
     connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}

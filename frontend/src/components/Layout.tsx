@@ -25,7 +25,7 @@ import {
   User,
   X,
 } from "lucide-react";
-import { apiRequest, v2Request } from "../api/client";
+import { apiRequest, getWebSocketUrl, v2Request } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { VigilWordmark } from "./VigilBrand";
@@ -86,10 +86,9 @@ export const Layout: React.FC = () => {
     refreshStatus();
     const timer = setInterval(refreshStatus, 25000);
 
-    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     let ws: WebSocket | null = null;
     try {
-      ws = new WebSocket(`${proto}//${window.location.host}/ws/events`);
+      ws = new WebSocket(getWebSocketUrl("/ws/events"));
       ws.onopen = () => setWsConnected(true);
       ws.onclose = () => setWsConnected(false);
     } catch {

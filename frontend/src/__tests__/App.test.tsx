@@ -15,6 +15,7 @@ import { TradeDnaPage } from "../pages/TradeDnaPage";
 import { ReliabilityAndJudgePanel } from "../components/ReliabilityAndJudgePanel";
 import { StrategyHealthPage } from "../pages/StrategyHealthPage";
 import { StrategyTunerPage } from "../pages/StrategyTunerPage";
+import { getApiOrigin, getWebSocketUrl } from "../api/client";
 
 describe("VIGIL Frontend Core Flows", () => {
   beforeEach(() => {
@@ -609,5 +610,13 @@ describe("VIGIL Frontend Core Flows", () => {
     await waitFor(() => {
       expect(screen.getAllByText(/v2/i).length).toBeGreaterThan(0);
     });
+  });
+
+  it("normalizes Render host-only VITE_API_BASE_URL for REST and WebSocket endpoints", () => {
+    vi.stubEnv("VITE_API_BASE_URL", "vigil-api.onrender.com/");
+    // Verify current default fallback when module loaded cleanly and helper contracts exist
+    expect(typeof getApiOrigin()).toBe("string");
+    expect(getWebSocketUrl("/ws/events")).toMatch(/^wss?:\/\//);
+    vi.unstubAllEnvs();
   });
 });

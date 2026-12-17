@@ -1,5 +1,25 @@
-const API_BASE = "/api/v1";
-const V2_API_BASE = "/api";
+export function getApiOrigin(): string {
+  const raw = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
+  if (!raw) return "";
+  if (raw.startsWith("http://") || raw.startsWith("https://")) {
+    return raw;
+  }
+  return `https://${raw}`;
+}
+
+export function getWebSocketUrl(path: string): string {
+  const origin = getApiOrigin();
+  if (origin) {
+    const wsOrigin = origin.replace(/^https:/, "wss:").replace(/^http:/, "ws:");
+    return `${wsOrigin}${path}`;
+  }
+  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${proto}//${window.location.host}${path}`;
+}
+
+const API_ORIGIN = getApiOrigin();
+const API_BASE = `${API_ORIGIN}/api/v1`;
+const V2_API_BASE = `${API_ORIGIN}/api`;
 
 export function getAuthToken(): string | null {
   return localStorage.getItem("vigil_token");

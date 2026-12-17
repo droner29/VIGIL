@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     app_name: str = "VIGIL v1.0"
     log_level: str = "INFO"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    cors_origin_regex: str = ""
 
     database_url: str = "sqlite:///./data/vigil.db"
 
@@ -31,7 +32,9 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 720
     enable_demo_login: bool = True
+    auto_seed_demo: bool = True
     cookie_secure: bool = False
+    cookie_samesite: str = ""
     allow_production_orders: bool = False
     delta_stale_seconds: int = 15
 

@@ -1,0 +1,79 @@
+databases:
+  - name: vigil-db
+    plan: free
+    databaseName: vigil
+    user: vigil_user
+
+services:
+  - type: web
+    name: vigil-api
+    runtime: python
+    plan: free
+    branch: main
+    healthCheckPath: /api/v1/health
+    buildCommand: pip install --no-cache-dir -r requirements.txt
+    startCommand: alembic upgrade head && uvicorn backend.api.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: VIGIL_ENV
+        value: production
+      - key: VIGIL_LOG_LEVEL
+        value: INFO
+      - key: VIGIL_ENABLE_DEMO_LOGIN
+        value: "true"
+      - key: VIGIL_AUTO_SEED_DEMO
+        value: "true"
+      - key: VIGIL_COOKIE_SECURE
+        value: "true"
+      - key: VIGIL_COOKIE_SAMESITE
+        value: none
+      - key: VIGIL_EXECUTION_MODE
+        value: PAPER
+      - key: VIGIL_ALLOW_PRODUCTION_ORDERS
+        value: "false"
+      - key: VIGIL_MODELS_DIR
+        value: /tmp/vigil-models
+      - key: VIGIL_JWT_SECRET
+        generateValue: true
+      - key: VIGIL_CREDENTIAL_KEY
+        generateValue: true
+      - key: VIGIL_CORS_ORIGIN_REGEX
+        value: https://.*\.onrender\.com
+      - key: VIGIL_CORS_ORIGINS
+        value: http://localhost:5173,http://127.0.0.1:5173
+      - key: VIGIL_DATABASE_URL
+        fromDatabase:
+          name: vigil-db
+          property: connectionString
+      # Optional server-side credentials (configured manually in Render Dashboard; never committed)
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: DELTA_API_KEY
+        sync: false
+      - key: DELTA_API_SECRET
+        sync: false
+
+  - type: web
+    name: vigil-frontend
+    runtime: static
+    plan: free
+    branch: main
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: VITE_API_BASE_URL
+        fromService:
+          type: web
+          name: vigil-api
+          property: host
+

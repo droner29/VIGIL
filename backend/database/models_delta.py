@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Any, Dict
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     DateTime,
     Float,
@@ -91,7 +92,7 @@ class FillSyncState(Base):
     )
     user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     last_cursor: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    last_fill_timestamp_us: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_fill_timestamp_us: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_sync_status: Mapped[str] = mapped_column(String(32), default="NEVER_SYNCED", nullable=False)
     total_fills_synced: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -126,7 +127,7 @@ class DeltaFill(Base):
     fill_type: Mapped[str] = mapped_column(String(32), default="normal", nullable=False)
     exchange_pnl_str: Mapped[str | None] = mapped_column(String(48), nullable=True)
     is_liquidation: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    executed_at_us: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    executed_at_us: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
     executed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     # Reconstructed accounting fields
     accounting_mode: Mapped[str] = mapped_column(String(32), default="PENDING", nullable=False)

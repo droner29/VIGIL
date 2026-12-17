@@ -1,4 +1,5 @@
 import logging
+from pathlib import Path
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
@@ -215,7 +216,15 @@ class StrategyMonitoringPipeline:
         hmm_mv = self.trepo.get_latest_model_version(strategy.id, "HMM")
         gmm_mv = self.trepo.get_latest_model_version(strategy.id, "GMM")
         trained_bars = (hmm_mv.state_occupancy_json or {}).get("_total_bars_at_fit") if hmm_mv else None
-        if len(feats_df) >= 20 and (hmm_mv is None or (trained_bars is not None and int(trained_bars) != len(feats_df))):
+        artifacts_missing = bool(
+            hmm_mv is not None
+            and (not Path(hmm_mv.artifact_path).exists() or not Path(hmm_mv.scaler_path).exists())
+        )
+        if len(feats_df) >= 20 and (
+            hmm_mv is None
+            or artifacts_missing
+            or (trained_bars is not None and int(trained_bars) != len(feats_df))
+        ):
             hmm_mv = self.train_regime_model(strategy, user_id=user_id)
             gmm_mv = self.trepo.get_latest_model_version(strategy.id, "GMM")
 

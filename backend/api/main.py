@@ -2,23 +2,24 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 import uuid
 
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.orm import Session
 
 from backend.api.routes_auth import compat_auth_router, router as auth_router
 from backend.api.routes_delta import router as delta_router
-from backend.api.routes_governance import router as governance_router
+from backend.api.routes_governance import router as governance_router, system_health
 from backend.api.routes_position_guard import router as position_guard_router
 from backend.api.routes_strategies import router as strategies_router
 from backend.api.routes_telemetry import router as telemetry_router
 from backend.api.routes_trade_dna import router as trade_dna_router
 from backend.api.routes_tuner import router as tuner_router
-from backend.config.logging import configure_logging
+from backend.config.logging import configure_logging, get_logger
 from backend.config.settings import get_settings
-from backend.database.models import Base
-from backend.database.session import engine
+from backend.database.models import Base, Strategy
+from backend.database.session import SessionLocal, engine, get_db
 from backend.monitoring.events import event_bus
 
 FRONTEND_DIST_DIR = Path(__file__).resolve().parents[2] / "frontend" / "dist"
@@ -28,7 +29,22 @@ FRONTEND_DIST_DIR = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 async def lifespan(_app: FastAPI):
     settings = get_settings()
     configure_logging(settings.log_level)
+    log = get_logger("startup")
     Base.metadata.create_all(bind=engine)
+    if settings.auto_seed_demo and not settings.database_url.endswith(":memory:"):
+        db = SessionLocal()
+        try:
+            has_strats = db.query(Strategy.id).first() is not None
+        finally:
+            db.close()
+        if not has_strats:
+            try:
+                from scripts.seed_demo import seed_demo_data
+
+                seed_demo_data()
+                log.info("Auto-seeded demo strategies and baselines on empty database.")
+            except Exception as exc:
+                log.warning(f"Auto-seed skipped or failed: {exc}")
     yield
 
 
@@ -40,13 +56,15 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    app.add_middleware(
-        CORSMiddleware,
+    cors_kwargs = dict(
         allow_origins=settings.cors_origin_list,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    if settings.cors_origin_regex.strip():
+        cors_kwargs["allow_origin_regex"] = settings.cors_origin_regex.strip()
+    app.add_middleware(CORSMiddleware, **cors_kwargs)
 
     @app.middleware("http")
     async def security_and_correlation_headers(request: Request, call_next):
@@ -68,6 +86,10 @@ def create_app() -> FastAPI:
     app.include_router(governance_router)
     app.include_router(delta_router)
     app.include_router(tuner_router)
+
+    @app.get("/health", tags=["Governance, Replay & System"])
+    def root_health(db: Session = Depends(get_db)):
+        return system_health(db)
 
     @app.websocket("/ws/events")
     async def websocket_events(websocket: WebSocket):

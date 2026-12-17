@@ -84,7 +84,7 @@ def logout(
 @compat_auth_router.post("/demo", response_model=TokenResponse)
 def demo_login(request: Request, response: Response, db: Session = Depends(get_db)):
     settings = get_settings()
-    if not settings.enable_demo_login or settings.env.lower() == "production":
+    if not settings.enable_demo_login:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Demo login is disabled in this environment.")
 
     repo = UserRepository(db)

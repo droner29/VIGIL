@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
-import { apiRequest, getAuthToken, setAuthToken } from "../api/client";
+import { apiRequest, getAuthToken, setAuthToken, v2Request } from "../api/client";
 
 export interface UserProfile {
   id: string;
@@ -66,7 +66,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
-    fetch("/api/auth/logout", { method: "POST", credentials: "include" }).catch(() => null);
+    v2Request("/auth/logout", { method: "POST" }).catch(() => null);
     setAuthToken(null);
     setUser(null);
   };
