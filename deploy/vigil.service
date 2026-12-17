@@ -1,0 +1,24 @@
+[Unit]
+Description=VIGIL — Trade Intelligence & Adaptive Position Protection
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=vigil
+Group=vigil
+WorkingDirectory=/opt/vigil
+EnvironmentFile=/opt/vigil/.env
+ExecStart=/opt/vigil/.venv/bin/python -m uvicorn backend.api.main:app --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/vigil/data /opt/vigil/models
+StandardOutput=append:/var/log/vigil/app.log
+StandardError=append:/var/log/vigil/app.log
+
+[Install]
+WantedBy=multi-user.target
+

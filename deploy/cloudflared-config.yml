@@ -1,0 +1,10 @@
+# Named Cloudflare Tunnel configuration (for optional free custom domain).
+# For temporary demos, run: cloudflared tunnel --url http://127.0.0.1:8000
+tunnel: <YOUR-CLOUDFLARE-TUNNEL-UUID>
+credentials-file: /etc/cloudflared/<YOUR-CLOUDFLARE-TUNNEL-UUID>.json
+
+ingress:
+  - hostname: vigil.example.com
+    service: http://127.0.0.1:8000
+  - service: http_status:404
+
