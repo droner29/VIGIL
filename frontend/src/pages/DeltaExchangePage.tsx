@@ -28,6 +28,7 @@ export const DeltaExchangePage: React.FC = () => {
   const [underlying, setUnderlying] = useState("BTC");
   const [markets, setMarkets] = useState<any>(null);
   const [marketError, setMarketError] = useState<string | null>(null);
+  const [orderbook, setOrderbook] = useState<{ buy: any[]; sell: any[]; symbol?: string } | null>(null);
 
   // Interactive Overnight Risk Guard
   const [guardSymbol, setGuardSymbol] = useState("BTCUSD");
@@ -103,6 +104,9 @@ export const DeltaExchangePage: React.FC = () => {
           }),
         });
         setGuardResult(res);
+        apiRequest<{ buy: any[]; sell: any[]; symbol?: string }>(`/delta/public/orderbook/${encodeURIComponent(guardSymbol)}`)
+          .then((ob) => setOrderbook(ob))
+          .catch(() => null);
       } catch {
         // ignore transient error while typing
       } finally {
@@ -303,8 +307,11 @@ export const DeltaExchangePage: React.FC = () => {
           </div>
 
           {syncError && (
-            <div className="bg-[#D94B43]/10 border border-[#D94B43]/35 text-[#D94B43] p-3 rounded-xl">
-              {syncError}
+            <div className="bg-[#D94B43]/10 border border-[#D94B43]/35 text-[#D94B43] p-3 rounded-xl space-y-1">
+              <div>{syncError}</div>
+              <div className="text-[11px] text-[var(--text-muted)]">
+                Public Delta India market data, L2 order book, candles, and Overnight Risk Guard continue operating without private API authentication.
+              </div>
             </div>
           )}
 
@@ -401,9 +408,24 @@ export const DeltaExchangePage: React.FC = () => {
             </div>
 
             <div className="subtle-surface p-3.5 space-y-2">
-              <div className="font-semibold text-[#75452F] dark:text-[#E9A36B]">
-                Live Delta Instruments ({markets?.total_instruments ?? 0})
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-semibold text-[#75452F] dark:text-[#E9A36B]">
+                  Live Delta Instruments ({markets?.total_instruments ?? 0})
+                </div>
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#27865B]/12 text-[#27865B]">
+                  Keyless Public API
+                </span>
               </div>
+              {orderbook && (orderbook.buy?.length > 0 || orderbook.sell?.length > 0) && (
+                <div className="grid grid-cols-2 gap-2 text-[11px] font-mono bg-[var(--bg-surface)] px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)]">
+                  <div className="text-[#27865B]">
+                    Best Bid: ${fmtUsd(Number(orderbook.buy?.[0]?.price || 0))}
+                  </div>
+                  <div className="text-[#D94B43] text-right">
+                    Best Ask: ${fmtUsd(Number(orderbook.sell?.[0]?.price || 0))}
+                  </div>
+                </div>
+              )}
               <div className="space-y-1.5 max-h-44 overflow-y-auto">
                 {allInstruments.slice(0, 12).map((inst: any) => (
                   <div key={inst.symbol} className="flex items-center justify-between bg-[var(--bg-surface)] px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)]">

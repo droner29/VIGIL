@@ -22,8 +22,10 @@ from backend.database.models import User
 
 router = APIRouter(prefix="/api/v1/delta", tags=["Delta Exchange"])
 
+DELTA_PUBLIC_INDIA_URL = "https://api.india.delta.exchange"
+
 DELTA_ENV_URLS: Dict[str, str] = {
-    "india_live": "https://api.india.delta.exchange",
+    "india_live": DELTA_PUBLIC_INDIA_URL,
     "india_testnet": "https://cdn-ind.testnet.deltaex.org",
     "global_live": "https://api.delta.exchange",
 }
@@ -115,21 +117,30 @@ def _sign_delta_request(
 
 
 def _delta_public_get(delta_env: str, path: str, params: Optional[Dict[str, Any]] = None) -> Any:
-    base = DELTA_ENV_URLS.get(delta_env, DELTA_ENV_URLS["india_live"])
+    """
+    Keyless unauthenticated public GET against Delta Exchange.
+    Never attaches api-key, api-secret, or HMAC signature headers.
+    Defaults to https://api.india.delta.exchange for India public market data.
+    """
+    base = DELTA_ENV_URLS.get(delta_env, DELTA_PUBLIC_INDIA_URL)
+    headers = {"User-Agent": "vigil-delta-platform/2.0"}
     try:
         with httpx.Client(timeout=10.0) as client:
-            resp = client.get(f"{base}{path}", params=params)
+            resp = client.get(f"{base}{path}", params=params, headers=headers)
         if resp.status_code == 429:
             raise HTTPException(status_code=429, detail="Delta Exchange public API rate limit reached. Retrying shortly.")
         resp.raise_for_status()
         data = resp.json()
         return data.get("result")
     except httpx.HTTPError as exc:
-        if delta_env == "india_testnet":
-            with httpx.Client(timeout=10.0) as client:
-                resp = client.get(f"{DELTA_ENV_URLS['india_live']}{path}", params=params)
-                resp.raise_for_status()
-                return resp.json().get("result")
+        if base != DELTA_PUBLIC_INDIA_URL:
+            try:
+                with httpx.Client(timeout=10.0) as client:
+                    resp = client.get(f"{DELTA_PUBLIC_INDIA_URL}{path}", params=params, headers=headers)
+                    resp.raise_for_status()
+                    return resp.json().get("result")
+            except httpx.HTTPError:
+                pass
         raise HTTPException(status_code=502, detail=f"Delta market data unavailable: {exc}") from exc
 
 
@@ -246,6 +257,8 @@ def get_delta_markets(
     opts.sort(key=lambda x: _to_float(x.get("turnover_usd")), reverse=True)
     return {
         "delta_env": delta_env,
+        "public_api_base": DELTA_ENV_URLS.get(delta_env, DELTA_PUBLIC_INDIA_URL),
+        "requires_api_key": False,
         "underlying": underlying.upper(),
         "market_status": "STALE_CACHE" if stale else "CONNECTED",
         "latency_ms": latency_ms,
@@ -254,6 +267,173 @@ def get_delta_markets(
         "perpetuals": perps[:10],
         "options": opts[:35],
     }
+
+
+@router.get("/public/tickers/{symbol}")
+def get_public_ticker_by_symbol(symbol: str):
+    """Keyless public ticker (GET /v2/tickers/{symbol}) directly from Delta India API."""
+    t0 = time.perf_counter()
+    res = _delta_public_get("india_live", f"/v2/tickers/{symbol}")
+    if not isinstance(res, dict):
+        raise HTTPException(status_code=404, detail=f"Ticker '{symbol}' not found on Delta India Exchange.")
+    return {
+        "source": "DELTA_INDIA_PUBLIC",
+        "base_url": DELTA_PUBLIC_INDIA_URL,
+        "requires_api_key": False,
+        "symbol": symbol,
+        "latency_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+        "synced_at": datetime.now(UTC).isoformat(),
+        "ticker": res,
+    }
+
+
+@router.get("/public/tickers")
+def list_public_tickers(
+    underlying: str = Query(default="BTC"),
+    contract_types: str = Query(default="perpetual_futures,futures,call_options,put_options"),
+):
+    """Keyless public tickers endpoint (no API key, no signature, no IP whitelist required)."""
+    t0 = time.perf_counter()
+    res = _delta_public_get(
+        "india_live",
+        "/v2/tickers",
+        params={"contract_types": contract_types, "underlying_asset_symbols": underlying.upper()},
+    )
+    items = res if isinstance(res, list) else []
+    return {
+        "source": "DELTA_INDIA_PUBLIC",
+        "base_url": DELTA_PUBLIC_INDIA_URL,
+        "requires_api_key": False,
+        "underlying": underlying.upper(),
+        "count": len(items),
+        "latency_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+        "synced_at": datetime.now(UTC).isoformat(),
+        "items": items,
+    }
+
+
+@router.get("/public/orderbook/{symbol}")
+def get_public_orderbook(symbol: str):
+    """Keyless public L2 order book (GET /v2/l2orderbook/{symbol}) from Delta India API."""
+    t0 = time.perf_counter()
+    res = _delta_public_get("india_live", f"/v2/l2orderbook/{symbol}")
+    if not isinstance(res, dict):
+        raise HTTPException(status_code=404, detail=f"Order book unavailable for '{symbol}'.")
+    return {
+        "source": "DELTA_INDIA_PUBLIC",
+        "base_url": DELTA_PUBLIC_INDIA_URL,
+        "requires_api_key": False,
+        "symbol": symbol,
+        "latency_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+        "synced_at": datetime.now(UTC).isoformat(),
+        "buy": (res.get("buy") or [])[:10],
+        "sell": (res.get("sell") or [])[:10],
+        "last_updated_at": res.get("last_updated_at"),
+    }
+
+
+@router.get("/public/candles")
+def get_public_candles(
+    symbol: str = Query(default="BTCUSD"),
+    resolution: str = Query(default="1h"),
+    hours_back: int = Query(default=24, ge=1, le=720),
+):
+    """Keyless public OHLC candles (GET /v2/history/candles) from Delta India API."""
+    t0 = time.perf_counter()
+    end_s = int(datetime.now(UTC).timestamp())
+    start_s = end_s - hours_back * 3600
+    res = _delta_public_get(
+        "india_live",
+        "/v2/history/candles",
+        params={"resolution": resolution, "symbol": symbol, "start": start_s, "end": end_s},
+    )
+    items = res if isinstance(res, list) else []
+    return {
+        "source": "DELTA_INDIA_PUBLIC",
+        "base_url": DELTA_PUBLIC_INDIA_URL,
+        "requires_api_key": False,
+        "symbol": symbol,
+        "resolution": resolution,
+        "count": len(items),
+        "latency_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+        "synced_at": datetime.now(UTC).isoformat(),
+        "candles": items,
+    }
+
+
+@router.get("/public/options-chain")
+def get_public_options_chain(
+    underlying: str = Query(default="BTC"),
+    expiry_date: Optional[str] = Query(default=None),
+):
+    """Keyless public options chain from Delta India API (calls & puts filtered by underlying)."""
+    t0 = time.perf_counter()
+    res = _delta_public_get(
+        "india_live",
+        "/v2/tickers",
+        params={
+            "contract_types": "call_options,put_options",
+            "underlying_asset_symbols": underlying.upper(),
+        },
+    )
+    items = res if isinstance(res, list) else []
+    if expiry_date:
+        target = expiry_date.strip()
+        items = [
+            it for it in items if target in str(it.get("expiry_date") or "") or target in str(it.get("symbol") or "")
+        ]
+    calls = [it for it in items if it.get("contract_type") == "call_options"]
+    puts = [it for it in items if it.get("contract_type") == "put_options"]
+    return {
+        "source": "DELTA_INDIA_PUBLIC",
+        "base_url": DELTA_PUBLIC_INDIA_URL,
+        "requires_api_key": False,
+        "underlying": underlying.upper(),
+        "calls_count": len(calls),
+        "puts_count": len(puts),
+        "latency_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+        "synced_at": datetime.now(UTC).isoformat(),
+        "calls": calls[:30],
+        "puts": puts[:30],
+    }
+
+
+@router.get("/public/products")
+def get_public_products(
+    contract_types: str = Query(default="perpetual_futures,futures,call_options,put_options"),
+):
+    """Keyless public instruments catalog (GET /v2/products) from Delta India API."""
+    t0 = time.perf_counter()
+    res = _delta_public_get(
+        "india_live",
+        "/v2/products",
+        params={"contract_types": contract_types, "states": "live"},
+    )
+    items = res if isinstance(res, list) else []
+    return {
+        "source": "DELTA_INDIA_PUBLIC",
+        "base_url": DELTA_PUBLIC_INDIA_URL,
+        "requires_api_key": False,
+        "count": len(items),
+        "latency_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+        "synced_at": datetime.now(UTC).isoformat(),
+        "products": items[:100],
+    }
+
+
+@router.get("/egress-ip")
+def get_backend_egress_ip(current_user: User = Depends(get_current_user)):
+    """Report backend outbound IPv4 address for Delta API Key IP whitelisting diagnostics."""
+    try:
+        with httpx.Client(transport=httpx.HTTPTransport(local_address="0.0.0.0"), timeout=6.0) as client:
+            resp = client.get("https://api.ipify.org")
+            ip = resp.text.strip()
+        return {
+            "outbound_ipv4": ip,
+            "whitelist_hint": f"Add {ip} in Delta Exchange -> AlgoHub -> API Keys -> Edit if hosting from a static Indian IP.",
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Unable to determine backend outbound IPv4: {exc}") from exc
 
 
 @router.post("/sync")

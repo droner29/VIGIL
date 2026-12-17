@@ -53,6 +53,10 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="VIGIL — Trade Intelligence & Adaptive Position Protection",
         version="2.0.0",
+        docs_url="/docs",
+        redoc_url="/redoc",
+        openapi_url="/openapi.json",
+        swagger_ui_parameters={"persistAuthorization": True},
         lifespan=lifespan,
     )
 
@@ -62,8 +66,8 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    if settings.cors_origin_regex.strip():
-        cors_kwargs["allow_origin_regex"] = settings.cors_origin_regex.strip()
+    if settings.effective_cors_origin_regex:
+        cors_kwargs["allow_origin_regex"] = settings.effective_cors_origin_regex
     app.add_middleware(CORSMiddleware, **cors_kwargs)
 
     @app.middleware("http")
@@ -87,6 +91,24 @@ def create_app() -> FastAPI:
     app.include_router(delta_router)
     app.include_router(tuner_router)
 
+    @app.get("/", tags=["Governance, Replay & System"])
+    def root_index(request: Request):
+        accept = (request.headers.get("accept") or "").lower()
+        index_file = FRONTEND_DIST_DIR / "index.html"
+        if "text/html" in accept and index_file.exists() and (FRONTEND_DIST_DIR / "assets").exists():
+            return FileResponse(str(index_file))
+        return {
+            "service": "VIGIL",
+            "title": "VIGIL — Trade Intelligence & Adaptive Position Protection",
+            "version": "2.0.0",
+            "status": "OK",
+            "environment": settings.env,
+            "docs_url": "/docs",
+            "redoc_url": "/redoc",
+            "openapi_url": "/openapi.json",
+            "health_url": "/health",
+        }
+
     @app.get("/health", tags=["Governance, Replay & System"])
     def root_health(db: Session = Depends(get_db)):
         return system_health(db)
@@ -108,7 +130,11 @@ def create_app() -> FastAPI:
 
         @app.get("/{full_path:path}", include_in_schema=False)
         def serve_spa(full_path: str):
-            if full_path.startswith("api/") or full_path.startswith("ws/"):
+            if (
+                full_path.startswith("api/")
+                or full_path.startswith("ws/")
+                or full_path in ("docs", "docs/oauth2-redirect", "redoc", "openapi.json", "health")
+            ):
                 from fastapi import HTTPException
                 raise HTTPException(status_code=404, detail="Endpoint not found")
             candidate = FRONTEND_DIST_DIR / full_path

@@ -1,3 +1,4 @@
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import List
@@ -51,6 +52,14 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> List[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def effective_cors_origin_regex(self) -> str:
+        if self.cors_origin_regex.strip():
+            return self.cors_origin_regex.strip()
+        if os.getenv("RENDER") or self.env.lower() == "production":
+            return r"https://.*\.(onrender\.com|vercel\.app|pages\.dev)"
+        return ""
 
     @property
     def models_path(self) -> Path:

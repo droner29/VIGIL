@@ -31,13 +31,32 @@ The repository includes [render.yaml](file:///d:/vigil/render.yaml) to deploy **
 
 ---
 
-## 2. Delta Exchange Connectivity & Outbound IP Whitelisting
+## 2. Delta Exchange Deployment Architecture (FIX 1 + FIX 2)
 
-- **Public Delta Exchange Market Data (`/v2/products`, `/v2/tickers`, `/v2/history/candles`)**: Works directly from Render over HTTPS without IP whitelisting.
-- **Authenticated Private Delta Endpoints (`/v2/fills`, `/v2/positions`, `/v2/orders/bracket`)**:
-  - Render Free Web Services share dynamic outbound IPs outside India and cannot guarantee a static India IPv4 address.
-  - If an API key uses strict IP whitelisting in Delta AlgoHub, private endpoints return HTTP `401 (ip_not_whitelisted_for_api_key)` showing the exact egress `client_ip`. VIGIL surfaces that exact error rather than faking live API success.
-  - Use **Demo Login + Replay / Synthetic / Read-Only Market Data** on Render, or whitelist Render's reported egress IP in Testnet / host the backend on an India static-IP VM (`ap-mumbai-1` / `ap-hyderabad-1`) when live private execution is required.
+### FIX 1 — Keyless Public Market Data (`https://api.india.delta.exchange`)
+- Unauthenticated backend & direct public market endpoints (`/api/v1/delta/public/tickers`, `/api/v1/delta/public/tickers/{symbol}`, `/api/v1/delta/public/orderbook/{symbol}`, `/api/v1/delta/public/candles`, `/api/v1/delta/public/options-chain`, `/api/v1/delta/public/products`, plus `/api/v1/delta/markets` and `/api/v1/delta/overnight-guard`) never attach `api-key`, `api-secret`, or HMAC signatures.
+- They hit `https://api.india.delta.exchange` directly with no IP whitelisting and continue operating even if private account authentication fails (`401 ip_not_whitelisted_for_api_key`).
+
+### FIX 2 — Zero-Budget Private Indian Backend Comparison (`AWS Mumbai ap-south-1` vs `OCI Always Free ap-mumbai-1` vs `Render Free`)
+
+| Dimension | AWS EC2 Mumbai (`ap-south-1`) | OCI Always Free Mumbai (`ap-mumbai-1`) | Render Free Web Service |
+| :--- | :--- | :--- | :--- |
+| **Actual Cost ($0 Check)** | **$0/mo ONLY for first 12 months** on new AWS Free Tier accounts; ~$11+/mo after 12 months (`t2/t3.micro` compute + `$0.005/hr` = `$3.60/mo` public IPv4) | **$0/month permanently** (no 12-month expiry) | **$0/month permanently** (free web + static site; Free Postgres expires after 30 days unless using Neon free Postgres) |
+| **Static Indian Public IPv4** | Yes — 1 attached EC2 public IPv4 / Elastic IP included in 750 free hrs/mo for 12 months (unattached EIP always billed `$0.005/hr`) | Yes — up to 2 reserved static public IPv4 addresses free while attached | **No** — dynamic shared non-India egress IPs |
+| **Outbound IP Stability for Delta Whitelist** | High (single static Elastic IP in Mumbai) | High (single reserved static IP in Mumbai) | Incompatible with strict Delta IP-whitelisted private API keys |
+| **Storage Persistence** | 30 GB EBS GP2/GP3 persistent SSD (supports persistent SQLite WAL or Postgres) | 200 GB Block Storage persistent NVMe/block volume (supports persistent SQLite WAL + model artifacts) | Ephemeral container filesystem (`/tmp` wiped on sleep); requires managed PostgreSQL (`vigil-db` / Neon) |
+| **Known Caveats / Limits** | Paid charges automatically start after 12-month Free Tier or if >750 hrs/mo / unattached Elastic IP | High Mumbai ARM capacity contention (`Out of host capacity` on `A1.Flex`); instances <20% utilized for 7 days may be reclaimed | Free container sleeps after 15m idle; private Delta calls return `401 ip_not_whitelisted_for_api_key` |
+
+### Split Frontend Hosting (Vercel / Cloudflare Pages / Render Static)
+- [frontend/vercel.json](file:///d:/vigil/frontend/vercel.json), [frontend/public/_redirects](file:///d:/vigil/frontend/public/_redirects), and [render.yaml](file:///d:/vigil/render.yaml) configure SPA rewrites across **Vercel**, **Cloudflare Pages**, and **Render Static Sites** using `VITE_API_BASE_URL` pointing to your backend origin.
+
+### Step-by-Step Private Backend Whitelisting (Mumbai Static IP)
+1. Provision an eligible `t2.micro`/`t3.micro` (AWS Free Tier `ap-south-1`, explicit cost check required after 12 months) or OCI Always Free instance (`ap-mumbai-1`).
+2. Attach a static public IPv4 (Elastic IP on AWS / Reserved Public IP on OCI).
+3. Verify outbound IP via `curl -4 https://api.ipify.org` or `GET /api/v1/delta/egress-ip`.
+4. Add that exact IPv4 in Delta Exchange (`AlgoHub -> API Keys -> Edit`).
+5. Deploy VIGIL backend (`uvicorn backend.api.main:app --host 0.0.0.0 --port 8000` behind Caddy/Nginx/Cloudflare HTTPS) with persistent SQLite WAL or PostgreSQL.
+6. Verify read-only private endpoints (`/api/trade-dna/sync`, `/api/positions`) and Dry-Run/Testnet bracket workflow (`POST /api/guard/brackets`) before enabling production orders (`VIGIL_ALLOW_PRODUCTION_ORDERS`).
 
 ---
 

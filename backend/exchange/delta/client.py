@@ -283,6 +283,32 @@ class DeltaExchangeClient:
         )
         return res if isinstance(res, list) else []
 
+    def get_orderbook(self, symbol: str) -> Dict[str, Any]:
+        """Fetch keyless public Level-2 order book from Delta Exchange without API credentials."""
+        res = self.public_get(f"/v2/l2orderbook/{symbol}")
+        if not isinstance(res, dict):
+            raise DeltaAPIError(f"Order book unavailable for '{symbol}' on {self.delta_env}.", status_code=404)
+        return res
+
+    def get_options_chain(self, underlying: str = "BTC", expiry_date: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Fetch keyless public options chain (call & put tickers) without API credentials."""
+        res = self.public_get(
+            "/v2/tickers",
+            params={
+                "contract_types": "call_options,put_options",
+                "underlying_asset_symbols": underlying.upper(),
+            },
+        )
+        items = res if isinstance(res, list) else []
+        if expiry_date:
+            target = expiry_date.strip()
+            items = [
+                item
+                for item in items
+                if target in str(item.get("expiry_date") or "") or target in str(item.get("symbol") or "")
+            ]
+        return items
+
     def get_wallet_balances(self) -> List[Dict[str, Any]]:
         res = self.private_request("GET", "/v2/wallet/balances").get("result", [])
         return res if isinstance(res, list) else []
@@ -331,4 +357,14 @@ class DeltaExchangeClient:
     def update_bracket_order(self, req: DeltaBracketUpdateRequest) -> Dict[str, Any]:
         payload = req.model_dump(exclude_none=True)
         return self.private_request("PUT", "/v2/orders/bracket", body=payload)
+
+
+def create_public_india_client(timeout_seconds: float = 12.0) -> DeltaExchangeClient:
+    """Return a keyless Delta India public market-data client (https://api.india.delta.exchange)."""
+    return DeltaExchangeClient(
+        delta_env="india_live",
+        api_key="",
+        api_secret="",
+        timeout_seconds=timeout_seconds,
+    )
 
